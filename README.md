@@ -147,11 +147,12 @@ Unknown identifiers raise `SqlCageError` before any SQL reaches a database conne
 ## IN, VALUES, SET, boolean, and LIKE helpers
 
 ```python
-from pysqlcage import sql_and, sql_in, sql_like, sql_or, sql_param, sql_fragment, sql_set, sql_values
+from pysqlcage import sql_and, sql_in, sql_like, sql_not_in, sql_or, sql_param, sql_fragment, sql_set, sql_values
 
 condition = sql_and([
     sql_fragment("age >= ", sql_param(18)),
     sql_in("id", [1, 2, 3]),
+    sql_not_in("id", [4, 5]),
 ])
 
 insert_values = sql_values([
@@ -165,6 +166,8 @@ name_filter = sql_like("name", "100%_literal", dialect="postgres", mode="contain
 ```
 
 `sql_like` escapes `%`, `_`, and the selected escape character. MySQL defaults to `!` because backslash escaping changes meaning when `NO_BACKSLASH_ESCAPES` is enabled.
+
+`sql_not_in` uses the same strict list, parameter cap, and empty-list options as `sql_in`. By default an empty list raises; `on_empty="false"` returns the false predicate `1 = 0`. SQL's three-valued logic means a `NULL` in the values list can make `NOT IN` match no rows, so filter null values or add an explicit `IS NULL` condition when needed.
 
 ## SQL auditing CLI
 

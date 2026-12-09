@@ -132,6 +132,22 @@ class SQLiteBuilderIntegrationTest(SQLiteIntegrationBase):
         self.assertEqual(rows, [])
         self.assertEqual(self.connection.execute("SELECT COUNT(*) FROM users").fetchone()[0], 3)
 
+    def test_not_in_executes(self):
+        query = p.sql_fragment(
+            "SELECT id FROM users WHERE ",
+            p.sql_not_in("id", [2], dialect="sqlite"),
+            " ORDER BY id ASC",
+        )
+        self.assertEqual(self.execute_fragment(query).fetchall(), [(1,), (3,)])
+
+    def test_not_in_payloads_are_bound(self):
+        query = p.sql_fragment(
+            "SELECT id FROM users WHERE ",
+            p.sql_not_in("id", ["1) OR (1=1", "2;DROP TABLE users"], dialect="sqlite"),
+        )
+        self.assertEqual(self.execute_fragment(query).fetchall(), [(1,), (2,), (3,)])
+        self.assertEqual(self.connection.execute("SELECT COUNT(*) FROM users").fetchone()[0], 3)
+
     def test_and_or_helpers_execute(self):
         condition = p.sql_and([
             p.sql_fragment("age >= ", p.sql_param(30)),

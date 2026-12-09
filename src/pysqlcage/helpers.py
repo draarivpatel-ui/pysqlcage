@@ -266,6 +266,46 @@ def _column_to_fragment(column: Any, dialect: str) -> Any:
     fail(CODE["INVALID_IDENTIFIER"], "column must be a SQL identifier string or a schema-guard SQL fragment")
 
 
+def _sql_membership(
+    column_or_values: Any,
+    values: Any = _COLUMN_SENTINEL,
+    *,
+    dialect: Any = None,
+    on_empty: Any = "throw",
+    max_parameters: Any = None,
+    operator: str,
+) -> Any:
+    selected = normalize_dialect(dialect)
+    helper_name = "sql_" + operator.lower().replace(" ", "_")
+    if values is _COLUMN_SENTINEL:
+        column = None
+        items_input = column_or_values
+    else:
+        column = column_or_values
+        items_input = values
+    items = _sequence(items_input, helper_name + " values", CODE["INVALID_INPUT"])
+    if on_empty not in ("throw", "false"):
+        fail(CODE["INVALID_OPTIONS"], helper_name + " on_empty must be throw or false")
+    cap = _validate_cap("max_parameters", max_parameters, DEFAULT_MAX_PARAMETERS, DEFAULT_MAX_PARAMETERS)
+    if len(items) > cap:
+        fail(CODE["MAX_PARAMETERS"], operator + " list item count exceeds max_parameters (" + str(cap) + ")")
+    if len(items) == 0:
+        if on_empty == "false":
+            return static_fragment("1 = 0")
+        fail(CODE["EMPTY_IN_LIST"], "IN lists must not be empty")
+    parts = []
+    if column is not None:
+        parts.extend((_column_to_fragment(column, selected), " " + operator + " ("))
+    else:
+        parts.append(operator + " (")
+    for index, value in enumerate(items):
+        if index:
+            parts.append(", ")
+        parts.append(sql_param(value))
+    parts.append(")")
+    return sql_fragment(*parts)
+
+
 def sql_in(
     column_or_values: Any,
     values: Any = _COLUMN_SENTINEL,
@@ -274,34 +314,39 @@ def sql_in(
     on_empty: Any = "throw",
     max_parameters: Any = None,
 ) -> Any:
-    selected = normalize_dialect(dialect)
-    if values is _COLUMN_SENTINEL:
-        column = None
-        items_input = column_or_values
-    else:
-        column = column_or_values
-        items_input = values
-    items = _sequence(items_input, "sql_in values", CODE["INVALID_INPUT"])
-    if on_empty not in ("throw", "false"):
-        fail(CODE["INVALID_OPTIONS"], "sql_in on_empty must be throw or false")
-    cap = _validate_cap("max_parameters", max_parameters, DEFAULT_MAX_PARAMETERS, DEFAULT_MAX_PARAMETERS)
-    if len(items) > cap:
-        fail(CODE["MAX_PARAMETERS"], "IN list item count exceeds max_parameters (" + str(cap) + ")")
-    if len(items) == 0:
-        if on_empty == "false":
-            return static_fragment("1 = 0")
-        fail(CODE["EMPTY_IN_LIST"], "IN lists must not be empty")
-    parts = []
-    if column is not None:
-        parts.extend((_column_to_fragment(column, selected), " IN ("))
-    else:
-        parts.append("IN (")
-    for index, value in enumerate(items):
-        if index:
-            parts.append(", ")
-        parts.append(sql_param(value))
-    parts.append(")")
-    return sql_fragment(*parts)
+    return _sql_membership(
+        column_or_values,
+        values,
+        dialect=dialect,
+        on_empty=on_empty,
+        max_parameters=max_parameters,
+        operator="IN",
+    )
+
+
+def sql_not_in(
+    column_or_values: Any,
+    values: Any = _COLUMN_SENTINEL,
+    *,
+    dialect: Any = None,
+    on_empty: Any = "throw",
+    max_parameters: Any = None,
+) -> Any:
+    """Build a parameterized ``NOT IN`` predicate.
+
+    ``on_empty="throw"`` rejects an empty list. ``on_empty="false"`` returns
+    the false predicate ``1 = 0``. SQL's three-valued logic means a NULL in the
+    values can make ``NOT IN`` match no rows; filter NULLs or handle them with an
+    explicit ``IS NULL`` condition when that is not the intended behavior.
+    """
+    return _sql_membership(
+        column_or_values,
+        values,
+        dialect=dialect,
+        on_empty=on_empty,
+        max_parameters=max_parameters,
+        operator="NOT IN",
+    )
 
 
 def sql_values(

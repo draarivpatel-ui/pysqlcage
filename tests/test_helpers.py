@@ -161,6 +161,56 @@ class SqlInTest(unittest.TestCase):
         self.assertEqual(params, (payload,))
 
 
+class SqlNotInTest(unittest.TestCase):
+    def test_values_only_form_renders_not_in_list(self):
+        self.assertEqual(compile_sqlite(p.sql_not_in([1, 2])), ("NOT IN (?, ?)", (1, 2)))
+
+    def test_column_form_renders_quoted_column(self):
+        self.assertEqual(
+            compile_sqlite(p.sql_not_in("id", [1, 2], dialect="sqlite")),
+            ('"id" NOT IN (?, ?)', (1, 2)),
+        )
+
+    def test_column_fragment_is_accepted(self):
+        guard = p.SchemaGuard({"users": ["id"]}, dialect="sqlite")
+        fragment = p.sql_not_in(guard.column("users", "id"), [1])
+        self.assertEqual(compile_sqlite(fragment), ('"users"."id" NOT IN (?)', (1,)))
+
+    def test_empty_defaults_to_throw(self):
+        assert_code(self, "EMPTY_IN_LIST", p.sql_not_in, [])
+
+    def test_empty_false_renders_false_predicate(self):
+        self.assertEqual(compile_sqlite(p.sql_not_in([], on_empty="false")), ("1 = 0", ()))
+
+    def test_rejects_invalid_on_empty(self):
+        assert_code(self, "INVALID_OPTIONS", p.sql_not_in, [], on_empty="true")
+
+    def test_rejects_nonsequence_values(self):
+        assert_code(self, "INVALID_INPUT", p.sql_not_in, "1,2")
+
+    def test_rejects_invalid_column_identifier(self):
+        assert_code(self, "INVALID_IDENTIFIER", p.sql_not_in, "id;DROP", [1])
+
+    def test_count_cap_is_enforced_before_building(self):
+        assert_code(self, "MAX_PARAMETERS", p.sql_not_in, [1, 2], max_parameters=1)
+
+    def test_injection_values_remain_parameters(self):
+        payload = "1) OR (1=1"
+        sql, params = compile_sqlite(p.sql_not_in("id", [payload]))
+        self.assertNotIn(payload, sql)
+        self.assertEqual(params, (payload,))
+
+    def test_parameter_order_is_preserved_when_nested(self):
+        fragment = p.sql_fragment(
+            "a = ", p.sql_param(0), " AND id ", p.sql_not_in([1, 2]),
+            " AND z = ", p.sql_param(3),
+        )
+        self.assertEqual(
+            compile_sqlite(fragment),
+            ("a = ? AND id NOT IN (?, ?) AND z = ?", (0, 1, 2, 3)),
+        )
+
+
 class SqlValuesTest(unittest.TestCase):
     def test_sequence_rows_compile(self):
         fragment = p.sql_values([(1, "a"), (2, "b")])
